@@ -73,18 +73,17 @@ export default function App() {
     setState(prev => ({ ...prev, status: 'loading', scenario: null, audioUrl: null, userAnswer: null, showTranscript: false }));
     try {
       const scenario = await generateScenario();
-      setLoadingProgress(40); // Jump to 40% after text is generated
+      setLoadingProgress(40);
       const audioUrl = await generateAudio(scenario.transcript);
-      setLoadingProgress(100); // Jump to 100% after audio is generated
+      setLoadingProgress(100);
       
-      // Small delay to show 100% before transitioning
       setTimeout(() => {
         setState(prev => ({ ...prev, status: 'listening', scenario, audioUrl }));
       }, 500);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to start session:', error);
       setState(prev => ({ ...prev, status: 'idle' }));
-      alert('Something went wrong. Please try again.');
+      alert(error.message || 'Something went wrong. Please try again.');
     }
   };
 

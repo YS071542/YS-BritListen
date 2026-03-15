@@ -1,73 +1,91 @@
 import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { Scenario } from "../types";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
-
 export async function generateScenario(): Promise<Scenario> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured. Please add it to the Secrets panel.");
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
   const model = "gemini-3-flash-preview";
   
-  const response = await ai.models.generateContent({
-    model,
-    contents: "Generate a British English listening scenario. It should be a daily life or workplace conversation or monologue, 100-150 words. Use natural British vocabulary (e.g., 'flat', 'lift', 'queue', 'brilliant'). Also generate one multiple-choice comprehension question with 4 options, the correct answer index (0-3), and a brief explanation.",
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          title: { type: Type.STRING },
-          transcript: { type: Type.STRING },
-          question: {
-            type: Type.OBJECT,
-            properties: {
-              text: { type: Type.STRING },
-              options: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: "Generate a British English listening scenario. It should be a daily life or workplace conversation or monologue, 100-150 words. Use natural British vocabulary (e.g., 'flat', 'lift', 'queue', 'brilliant'). Also generate one multiple-choice comprehension question with 4 options, the correct answer index (0-3), and a brief explanation.",
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING },
+            transcript: { type: Type.STRING },
+            question: {
+              type: Type.OBJECT,
+              properties: {
+                text: { type: Type.STRING },
+                options: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING }
+                },
+                correctIndex: { type: Type.NUMBER },
+                explanation: { type: Type.STRING }
               },
-              correctIndex: { type: Type.NUMBER },
-              explanation: { type: Type.STRING }
-            },
-            required: ["text", "options", "correctIndex", "explanation"]
-          }
-        },
-        required: ["title", "transcript", "question"]
+              required: ["text", "options", "correctIndex", "explanation"]
+            }
+          },
+          required: ["title", "transcript", "question"]
+        }
       }
-    }
-  });
+    });
 
-  const text = response.text;
-  if (!text) throw new Error("Failed to generate scenario text");
-  return JSON.parse(text) as Scenario;
+    const text = response.text;
+    if (!text) throw new Error("The AI returned an empty response.");
+    return JSON.parse(text) as Scenario;
+  } catch (error: any) {
+    console.error("Scenario generation error:", error);
+    throw new Error(`Failed to generate scenario: ${error.message || "Unknown error"}`);
+  }
 }
 
 export async function generateAudio(text: string): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured.");
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
   const model = "gemini-2.5-flash-preview-tts";
   
   const prompt = `Read the following text in a clear, natural British English accent: ${text}`;
   
-  const response = await ai.models.generateContent({
-    model,
-    contents: [{ parts: [{ text: prompt }] }],
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: 'Fenrir' },
+  try {
+    const response = await ai.models.generateContent({
+      model,
+      contents: [{ parts: [{ text: prompt }] }],
+      config: {
+        responseModalities: [Modality.AUDIO],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Fenrir' },
+          },
         },
       },
-    },
-  });
+    });
 
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) throw new Error("Failed to generate audio");
-  
-  // The model returns raw PCM data (16-bit, mono, 24000Hz).
-  // We need to add a WAV header so the browser can play it.
-  const pcmData = base64ToUint8Array(base64Audio);
-  const wavData = addWavHeader(pcmData, 24000);
-  const blob = new Blob([wavData], { type: 'audio/wav' });
-  
-  return URL.createObjectURL(blob);
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) throw new Error("The AI did not return any audio data.");
+    
+    const pcmData = base64ToUint8Array(base64Audio);
+    const wavData = addWavHeader(pcmData, 24000);
+    const blob = new Blob([wavData], { type: 'audio/wav' });
+    
+    return URL.createObjectURL(blob);
+  } catch (error: any) {
+    console.error("Audio generation error:", error);
+    throw new Error(`Failed to generate audio: ${error.message || "Unknown error"}`);
+  }
 }
 
 function base64ToUint8Array(base64: string): Uint8Array {
